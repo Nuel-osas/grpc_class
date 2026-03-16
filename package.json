@@ -1,0 +1,29 @@
+{
+  "name": "sui-grpc-class",
+  "version": "1.0.0",
+  "description": "Sui gRPC Class - Learn how to use gRPC with the Sui blockchain",
+  "scripts": {
+    "setup:protos": "git clone https://github.com/MystenLabs/sui-apis.git --depth=1 && cp -r sui-apis/proto/* protos/ && rm -rf sui-apis",
+    "build": "tsc",
+    "example:01": "npx ts-node examples/01-get-checkpoint.ts",
+    "example:02": "npx ts-node examples/02-get-transaction.ts",
+    "example:03": "npx ts-node examples/03-get-balance.ts",
+    "example:04": "npx ts-node examples/04-get-object.ts",
+    "example:05": "npx ts-node examples/05-stream-checkpoints.ts",
+    "example:06": "npx ts-node examples/06-inspect-package.ts",
+    "example:07": "npx ts-node examples/07-other-services.ts",
+    "example:08": "npx ts-node examples/08-filter-contract-events.ts",
+    "middleware": "npx ts-node middleware/server.ts"
+  },
+  "dependencies": {
+    "@grpc/grpc-js": "^1.9.0",
+    "@grpc/proto-loader": "^0.7.10",
+    "ws": "^8.19.0"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "@types/ws": "^8.18.1",
+    "ts-node": "^10.9.0",
+    "typescript": "^5.0.0"
+  }
+}

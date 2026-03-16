@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Sui gRPC Middleware - Frontend Example</title>
+  <style>
+    body { font-family: monospace; background: #1a1a2e; color: #e0e0e0; padding: 20px; }
+    h1 { color: #4fc3f7; }
+    .status { padding: 10px; margin: 10px 0; border-radius: 4px; }
+    .connected { background: #1b5e20; }
+    .disconnected { background: #b71c1c; }
+    #events { max-height: 500px; overflow-y: auto; }
+    .event { background: #16213e; padding: 10px; margin: 5px 0; border-radius: 4px; border-left: 3px solid #4fc3f7; }
+    .event.contract { border-left-color: #ffd54f; }
+    .event.balance { border-left-color: #81c784; }
+    pre { margin: 5px 0; font-size: 12px; }
+  </style>
+</head>
+<body>
+  <h1>Sui gRPC Middleware - Live Feed</h1>
+  <div id="status" class="status disconnected">Disconnected</div>
+  <p>Checkpoints: <span id="count">0</span> | Events: <span id="eventCount">0</span></p>
+  <div id="events"></div>
+
+  <script>
+    const statusEl = document.getElementById('status');
+    const countEl = document.getElementById('count');
+    const eventCountEl = document.getElementById('eventCount');
+    const eventsEl = document.getElementById('events');
+    let checkpointCount = 0;
+    let eventCount = 0;
+
+    // Connect to middleware WebSocket
+    function connect() {
+      const ws = new WebSocket('ws://localhost:8080');
+
+      ws.onopen = () => {
+        statusEl.textContent = 'Connected to middleware';
+        statusEl.className = 'status connected';
+      };
+
+      ws.onmessage = (msg) => {
+        const event = JSON.parse(msg.data);
+
+        if (event.type === 'checkpoint') {
+          checkpointCount++;
+          countEl.textContent = checkpointCount;
+        }
+
+        if (event.type === 'contract_event') {
+          eventCount++;
+          eventCountEl.textContent = eventCount;
+          addEvent('contract', `Contract Event in checkpoint ${event.data.checkpoint}`, event.data);
+        }
+
+        if (event.type === 'balance_change') {
+          eventCount++;
+          eventCountEl.textContent = eventCount;
+          addEvent('balance', `Balance Change in checkpoint ${event.data.checkpoint}`, event.data);
+        }
+      };
+
+      ws.onclose = () => {
+        statusEl.textContent = 'Disconnected — reconnecting in 3s...';
+        statusEl.className = 'status disconnected';
+        setTimeout(connect, 3000);
+      };
+    }
+
+    function addEvent(type, title, data) {
+      const div = document.createElement('div');
+      div.className = `event ${type}`;
+      div.innerHTML = `<strong>${title}</strong><pre>${JSON.stringify(data, null, 2).slice(0, 500)}</pre>`;
+      eventsEl.insertBefore(div, eventsEl.firstChild);
+
+      // Keep only last 50 events
+      while (eventsEl.children.length > 50) {
+        eventsEl.removeChild(eventsEl.lastChild);
+      }
+    }
+
+    connect();
+  </script>
+</body>
+</html>
