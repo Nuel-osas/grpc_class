@@ -1,61 +1,183 @@
 <!DOCTYPE html>
 <html>
 <head>
-  <title>Sui gRPC Middleware - Frontend Example</title>
+  <title>Sui gRPC Middleware - Live Feed</title>
   <style>
-    body { font-family: monospace; background: #1a1a2e; color: #e0e0e0; padding: 20px; }
-    h1 { color: #4fc3f7; }
-    .status { padding: 10px; margin: 10px 0; border-radius: 4px; }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: monospace; background: #0a0a1a; color: #e0e0e0; padding: 20px; }
+    h1 { color: #4fc3f7; margin-bottom: 10px; }
+    .subtitle { color: #888; margin-bottom: 15px; font-size: 13px; }
+    .status { padding: 10px; margin: 10px 0; border-radius: 4px; font-weight: bold; }
     .connected { background: #1b5e20; }
     .disconnected { background: #b71c1c; }
-    #events { max-height: 500px; overflow-y: auto; }
-    .event { background: #16213e; padding: 10px; margin: 5px 0; border-radius: 4px; border-left: 3px solid #4fc3f7; }
-    .event.contract { border-left-color: #ffd54f; }
-    .event.balance { border-left-color: #81c784; }
-    pre { margin: 5px 0; font-size: 12px; }
+
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 10px;
+      margin: 15px 0;
+    }
+    .stat-box {
+      background: #16213e;
+      padding: 15px;
+      border-radius: 6px;
+      text-align: center;
+    }
+    .stat-box .number {
+      font-size: 28px;
+      font-weight: bold;
+      color: #4fc3f7;
+    }
+    .stat-box .label {
+      font-size: 11px;
+      color: #888;
+      margin-top: 5px;
+    }
+
+    .feed-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin: 15px 0 10px;
+    }
+    .feed-header h2 { color: #4fc3f7; font-size: 16px; }
+    .live-dot {
+      width: 8px; height: 8px;
+      background: #4caf50;
+      border-radius: 50%;
+      display: inline-block;
+      margin-right: 6px;
+      animation: pulse 1.5s infinite;
+    }
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.3; }
+    }
+
+    #feed { max-height: 500px; overflow-y: auto; }
+    .entry {
+      background: #111;
+      padding: 10px 12px;
+      margin: 4px 0;
+      border-radius: 4px;
+      border-left: 3px solid #333;
+      font-size: 13px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .entry.checkpoint { border-left-color: #4fc3f7; }
+    .entry.contract { border-left-color: #ffd54f; background: #1a1500; }
+    .entry.balance { border-left-color: #81c784; background: #0a1a0a; }
+    .entry .left { flex: 1; }
+    .entry .type-tag {
+      font-size: 10px;
+      padding: 2px 6px;
+      border-radius: 3px;
+      background: #333;
+      color: #aaa;
+      margin-right: 8px;
+    }
+    .entry.checkpoint .type-tag { background: #0d2137; color: #4fc3f7; }
+    .entry.contract .type-tag { background: #332b00; color: #ffd54f; }
+    .entry.balance .type-tag { background: #0a2a0a; color: #81c784; }
+    .entry .time { color: #555; font-size: 11px; }
+    .entry .seq { color: #4fc3f7; }
+    .entry .digest { color: #666; font-size: 11px; }
+    .entry .tx-count { color: #aaa; }
+
+    pre { margin: 5px 0 0; font-size: 11px; color: #aaa; white-space: pre-wrap; }
   </style>
 </head>
 <body>
   <h1>Sui gRPC Middleware - Live Feed</h1>
+  <p class="subtitle">Real-time blockchain data streamed via gRPC through WebSocket middleware</p>
   <div id="status" class="status disconnected">Disconnected</div>
-  <p>Checkpoints: <span id="count">0</span> | Events: <span id="eventCount">0</span></p>
-  <div id="events"></div>
+
+  <div class="stats">
+    <div class="stat-box">
+      <div class="number" id="checkpointCount">0</div>
+      <div class="label">CHECKPOINTS</div>
+    </div>
+    <div class="stat-box">
+      <div class="number" id="txCount">0</div>
+      <div class="label">TRANSACTIONS</div>
+    </div>
+    <div class="stat-box">
+      <div class="number" id="eventCount">0</div>
+      <div class="label">CONTRACT EVENTS</div>
+    </div>
+    <div class="stat-box">
+      <div class="number" id="cps">0.0</div>
+      <div class="label">CHECKPOINTS/SEC</div>
+    </div>
+  </div>
+
+  <div class="feed-header">
+    <h2><span class="live-dot"></span>Live Checkpoint Feed</h2>
+    <span id="latestSeq" style="color: #555; font-size: 12px;"></span>
+  </div>
+  <div id="feed"></div>
 
   <script>
     const statusEl = document.getElementById('status');
-    const countEl = document.getElementById('count');
+    const checkpointCountEl = document.getElementById('checkpointCount');
+    const txCountEl = document.getElementById('txCount');
     const eventCountEl = document.getElementById('eventCount');
-    const eventsEl = document.getElementById('events');
-    let checkpointCount = 0;
-    let eventCount = 0;
+    const cpsEl = document.getElementById('cps');
+    const latestSeqEl = document.getElementById('latestSeq');
+    const feedEl = document.getElementById('feed');
 
-    // Connect to middleware WebSocket
+    let checkpoints = 0;
+    let totalTx = 0;
+    let events = 0;
+    let startTime = Date.now();
+
     function connect() {
       const ws = new WebSocket('ws://localhost:8080');
 
       ws.onopen = () => {
         statusEl.textContent = 'Connected to middleware';
         statusEl.className = 'status connected';
+        startTime = Date.now();
       };
 
       ws.onmessage = (msg) => {
         const event = JSON.parse(msg.data);
 
+        if (event.type === 'connected') return; // Welcome message
+
         if (event.type === 'checkpoint') {
-          checkpointCount++;
-          countEl.textContent = checkpointCount;
+          checkpoints++;
+          checkpointCountEl.textContent = checkpoints;
+          const elapsed = (Date.now() - startTime) / 1000;
+          cpsEl.textContent = (checkpoints / elapsed).toFixed(1);
+          latestSeqEl.textContent = 'Latest: #' + event.data.sequence_number;
+
+          addEntry('checkpoint',
+            '<span class="seq">#' + event.data.sequence_number + '</span>',
+            event.data.digest ? event.data.digest.slice(0, 16) + '...' : ''
+          );
         }
 
         if (event.type === 'contract_event') {
-          eventCount++;
-          eventCountEl.textContent = eventCount;
-          addEvent('contract', `Contract Event in checkpoint ${event.data.checkpoint}`, event.data);
+          events++;
+          eventCountEl.textContent = events;
+          addEntry('contract',
+            'Contract Event — Checkpoint ' + event.data.checkpoint,
+            event.data.txDigest ? event.data.txDigest.slice(0, 16) + '...' : '',
+            event.data
+          );
         }
 
         if (event.type === 'balance_change') {
-          eventCount++;
-          eventCountEl.textContent = eventCount;
-          addEvent('balance', `Balance Change in checkpoint ${event.data.checkpoint}`, event.data);
+          events++;
+          eventCountEl.textContent = events;
+          addEntry('balance',
+            'Balance Change — Checkpoint ' + event.data.checkpoint,
+            event.data.txDigest ? event.data.txDigest.slice(0, 16) + '...' : '',
+            event.data
+          );
         }
       };
 
@@ -66,15 +188,28 @@
       };
     }
 
-    function addEvent(type, title, data) {
+    function addEntry(type, title, digest, extraData) {
+      const now = new Date().toLocaleTimeString();
       const div = document.createElement('div');
-      div.className = `event ${type}`;
-      div.innerHTML = `<strong>${title}</strong><pre>${JSON.stringify(data, null, 2).slice(0, 500)}</pre>`;
-      eventsEl.insertBefore(div, eventsEl.firstChild);
+      div.className = 'entry ' + type;
 
-      // Keep only last 50 events
-      while (eventsEl.children.length > 50) {
-        eventsEl.removeChild(eventsEl.lastChild);
+      let html = '<div class="left">';
+      html += '<span class="type-tag">' + type.toUpperCase() + '</span>';
+      html += title;
+      if (digest) html += ' <span class="digest">' + digest + '</span>';
+      html += '</div>';
+      html += '<span class="time">' + now + '</span>';
+
+      if (extraData) {
+        html += '<pre>' + JSON.stringify(extraData, null, 2).slice(0, 300) + '</pre>';
+      }
+
+      div.innerHTML = html;
+      feedEl.insertBefore(div, feedEl.firstChild);
+
+      // Keep last 100
+      while (feedEl.children.length > 100) {
+        feedEl.removeChild(feedEl.lastChild);
       }
     }
 
