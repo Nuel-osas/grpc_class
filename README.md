@@ -69,6 +69,77 @@ WATCH_PACKAGE_ID=0x...    # Filter for a specific contract
 WATCH_ADDRESS=0x...       # Filter for a specific wallet
 ```
 
+## Setup From Scratch (Without This Repo)
+
+If you're building your own project from zero, these are the 3 required steps:
+
+### Step 1: Initialize project & install packages
+
+```bash
+mkdir my-sui-grpc && cd my-sui-grpc
+npm init -y
+npm install @grpc/grpc-js @grpc/proto-loader
+npm install -D typescript ts-node @types/node
+```
+
+### Step 2: Get the proto files
+
+Proto files are the contract between your code and the Sui node. Without them, the client doesn't know what methods exist or what data to send/receive.
+
+```bash
+git clone https://github.com/MystenLabs/sui-apis.git --depth=1
+mkdir -p protos
+cp -r sui-apis/proto/* protos/
+rm -rf sui-apis
+```
+
+This gives you 32 proto files defining all 7 services and 22 methods.
+
+### Step 3: Create the gRPC client
+
+```typescript
+import * as grpc from '@grpc/grpc-js';
+import * as protoLoader from '@grpc/proto-loader';
+import * as path from 'path';
+
+// 1. Load the proto file
+const packageDefinition = protoLoader.loadSync(
+  path.join(__dirname, 'protos/sui/rpc/v2/ledger_service.proto'),
+  {
+    keepCase: true,           // Keep snake_case field names
+    longs: String,             // Big numbers as strings
+    enums: String,             // Enum names as strings
+    defaults: true,            // Include default values
+    oneofs: true,              // Support oneof fields
+    includeDirs: [path.join(__dirname, 'protos')],
+  }
+);
+
+// 2. Get the service constructor
+const proto = grpc.loadPackageDefinition(packageDefinition) as any;
+const LedgerService = proto.sui.rpc.v2.LedgerService;
+
+// 3. Create the client (connects to Sui testnet, free, no auth)
+const client = new LedgerService(
+  'fullnode.testnet.sui.io:443',
+  grpc.credentials.createSsl()
+);
+
+// 4. Make a call
+client.GetCheckpoint(
+  { read_mask: { paths: ['sequence_number', 'digest'] } },
+  new grpc.Metadata(),
+  (err: any, response: any) => {
+    if (err) console.error(err);
+    else console.log(response);
+  }
+);
+```
+
+Repeat steps 1-3 for each service you want to use (StateService, SubscriptionService, etc.), loading the corresponding proto file.
+
+---
+
 ## The 7 Sui gRPC Services
 
 | Service | Methods | Purpose |
