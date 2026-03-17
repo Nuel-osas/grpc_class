@@ -152,6 +152,87 @@ Repeat steps 1-3 for each service you want to use (StateService, SubscriptionSer
 | NameService | 2 | SuiNS name resolution |
 | SignatureVerificationService | 1 | Signature validation |
 
+## Filtering Data
+
+### Unary Calls — Filter With Parameters
+
+The server filters for you using method parameters and field masks:
+
+```typescript
+// Filter owned objects by type (only SUI coins)
+await client.listOwnedObjects('0xWallet...', 50, undefined,
+  { paths: ['object_id', 'object_type'] },
+  '0x2::coin::Coin<0x2::sui::SUI>'
+);
+
+// Filter balance by coin type
+await client.getBalance('0xWallet...', '0x2::sui::SUI');
+
+// Field masks — control WHAT data comes back (smaller response)
+await client.getCheckpoint(undefined, undefined, {
+  paths: ['sequence_number', 'digest']  // only these fields
+});
+```
+
+### Streaming — Filter In Your Code
+
+The stream sends every checkpoint. You filter on your side:
+
+```typescript
+const stream = client.subscribeCheckpoints({
+  paths: [
+    'sequence_number',
+    'transactions.digest',
+    'transactions.events.events.event_type',
+    'transactions.events.events.json',
+    'transactions.effects.status',
+  ]
+});
+
+stream.on('data', (data) => {
+  const checkpoint = data.checkpoint;
+  if (!checkpoint?.transactions) return;
+
+  checkpoint.transactions.forEach(tx => {
+    const txStr = JSON.stringify(tx);
+
+    // Filter by contract package ID
+    if (txStr.includes('0xYourPackageId')) {
+      console.log('Contract event:', tx.digest);
+    }
+
+    // Filter by wallet address
+    if (txStr.includes('0xYourWalletAddress')) {
+      console.log('Your transaction:', tx.digest);
+    }
+
+    // Filter by event type
+    tx.events?.events?.forEach(event => {
+      if (event.event_type?.includes('GameStarted')) {
+        console.log('Game started!');
+      }
+    });
+
+    // Filter by tx status (failed transactions)
+    if (tx.effects?.status?.status === 'FAILURE') {
+      console.log('Failed tx:', tx.digest);
+    }
+  });
+});
+```
+
+### Key Difference
+
+| | Unary | Streaming |
+|--|-------|-----------|
+| Who filters | Server (parameters) | You (in your code) |
+| How | Pass coin_type, owner, object_type, field masks | Check fields or `JSON.stringify` + `.includes()` |
+| Field masks | Yes — controls response size | Yes — controls what data the stream sends |
+
+Field masks matter even more for streaming — without them, every checkpoint sends full transaction data. Keep them tight.
+
+---
+
 ## Endpoints (Free, No Auth)
 
 | Endpoint | Network |
